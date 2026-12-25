@@ -298,6 +298,11 @@ public class ForwardingAdmin implements Admin {
     }
 
     @Override
+    public ListClientConnectionsResult listClientConnections(ListClientConnectionsOptions options) {
+        return delegate.listClientConnections(options);
+    }
+
+    @Override
     public ListTransactionsResult listTransactions(ListTransactionsOptions options) {
         return delegate.listTransactions(options);
     }

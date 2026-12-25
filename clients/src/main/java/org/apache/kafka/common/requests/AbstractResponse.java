@@ -236,6 +236,8 @@ public abstract class AbstractResponse implements AbstractRequestResponse {
                 return UnregisterBrokerResponse.parse(readable, version);
             case DESCRIBE_TRANSACTIONS:
                 return DescribeTransactionsResponse.parse(readable, version);
+            case LIST_CLIENT_CONNECTIONS:
+                return ListClientConnectionsResponse.parse(readable, version);
             case LIST_TRANSACTIONS:
                 return ListTransactionsResponse.parse(readable, version);
             case ALLOCATE_PRODUCER_IDS:

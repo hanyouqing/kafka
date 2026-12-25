@@ -35,6 +35,7 @@ import org.apache.kafka.common.config.ConfigException;
 import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.errors.AuthenticationException;
 import org.apache.kafka.common.errors.BootstrapResolutionException;
+import org.apache.kafka.common.errors.ClusterAuthorizationException;
 import org.apache.kafka.common.errors.DuplicateVoterException;
 import org.apache.kafka.common.errors.FencedInstanceIdException;
 import org.apache.kafka.common.errors.InvalidRequestException;
@@ -55,6 +56,7 @@ import org.apache.kafka.common.message.DescribeClusterResponseData;
 import org.apache.kafka.common.message.DescribeClusterResponseData.DescribeClusterBroker;
 import org.apache.kafka.common.message.DescribeQuorumResponseData;
 import org.apache.kafka.common.message.LeaveGroupRequestData.MemberIdentity;
+import org.apache.kafka.common.message.ListClientConnectionsResponseData;
 import org.apache.kafka.common.message.ListConfigResourcesResponseData;
 import org.apache.kafka.common.message.MetadataResponseData;
 import org.apache.kafka.common.message.RemoveRaftVoterRequestData;
@@ -77,6 +79,7 @@ import org.apache.kafka.common.requests.DescribeClusterRequest;
 import org.apache.kafka.common.requests.DescribeClusterResponse;
 import org.apache.kafka.common.requests.DescribeQuorumRequest;
 import org.apache.kafka.common.requests.DescribeQuorumResponse;
+import org.apache.kafka.common.requests.ListClientConnectionsResponse;
 import org.apache.kafka.common.requests.ListConfigResourcesRequest;
 import org.apache.kafka.common.requests.ListConfigResourcesResponse;
 import org.apache.kafka.common.requests.MetadataRequest;
@@ -406,6 +409,24 @@ public class KafkaAdminClientTest extends KafkaAdminClientTestBase {
     @Test
     public void testUnreachableBootstrapServer() throws Exception {
         verifyUnreachableBootstrapServer(MetadataRecoveryStrategy.REBOOTSTRAP);
+    }
+
+    @Test
+    public void testListClientConnectionsPartialFailure() throws Exception {
+        Cluster cluster = mockCluster(2, 0);
+        try (AdminClientUnitTestEnv env = new AdminClientUnitTestEnv(Time.SYSTEM, cluster)) {
+            env.kafkaClient().prepareResponseFrom(new ListClientConnectionsResponse(
+                new ListClientConnectionsResponseData().setNodeId(0)), cluster.nodeById(0));
+            env.kafkaClient().prepareResponseFrom(new ListClientConnectionsResponse(
+                new ListClientConnectionsResponseData().setErrorCode(Errors.CLUSTER_AUTHORIZATION_FAILED.code())),
+                cluster.nodeById(1));
+            ListClientConnectionsResult result = env.adminClient().listClientConnections(
+                new ListClientConnectionsOptions().brokerIds(Set.of(0, 1)));
+            assertTrue(result.byBrokerId().get().get(0).get().isEmpty());
+            TestUtils.assertFutureThrows(ClusterAuthorizationException.class, result.byBrokerId().get().get(1));
+            TestUtils.assertFutureThrows(ClusterAuthorizationException.class, result.allByBrokerId());
+            TestUtils.assertFutureThrows(ClusterAuthorizationException.class, result.all());
+        }
     }
 
     @Test

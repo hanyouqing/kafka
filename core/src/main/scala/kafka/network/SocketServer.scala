@@ -32,6 +32,7 @@ import org.apache.kafka.common.config.ConfigException
 import org.apache.kafka.common.memory.{MemoryPool, SimpleMemoryPool}
 import org.apache.kafka.common.metrics._
 import org.apache.kafka.common.metrics.stats.{Avg, CumulativeSum, Meter, Rate}
+import org.apache.kafka.common.message.ListClientConnectionsResponseData.ConnectionInfo
 import org.apache.kafka.common.network.KafkaChannel.ChannelMuteEvent
 import org.apache.kafka.common.network.{ChannelBuilder, ChannelBuilders, ClientInformation, KafkaChannel, ListenerName, ListenerReconfigurable, NetworkSend, Selectable, Send, ServerConnectionId, Selector => KSelector}
 import org.apache.kafka.common.protocol.ApiKeys
@@ -96,6 +97,9 @@ class SocketServer(
   memoryPoolSensor.add(new Meter(TimeUnit.MILLISECONDS, memoryPoolDepletedPercentMetricName, memoryPoolDepletedTimeMetricName))
   private[network] val memoryPool = if (config.queuedMaxBytes > 0) new SimpleMemoryPool(config.queuedMaxBytes, config.socketRequestMaxBytes, false, memoryPoolSensor) else MemoryPool.NONE
   // data-plane
+  private[network] val clientConnections = new ConcurrentHashMap[String, ConnectionInfo]()
+  def activeConnections: Iterator[ConnectionInfo] = clientConnections.values.iterator.asScala
+
   private[network] val dataPlaneAcceptors = new ConcurrentHashMap[Endpoint, DataPlaneAcceptor]()
   val dataPlaneRequestChannel = new RequestChannel(maxQueuedRequests, time, apiVersionManager.newRequestMetrics)
 
@@ -762,7 +766,8 @@ private[kafka] abstract class Acceptor(val socketServer: SocketServer,
                   isPrivilegedListener,
                   apiVersionManager,
                   name,
-                  connectionDisconnectListeners)
+                  connectionDisconnectListeners,
+                  socketServer.clientConnections)
   }
 }
 
@@ -795,7 +800,8 @@ private[kafka] class Processor(
   isPrivilegedListener: Boolean,
   apiVersionManager: ApiVersionManager,
   threadName: String,
-  connectionDisconnectListeners: Seq[ConnectionDisconnectListener]
+  connectionDisconnectListeners: Seq[ConnectionDisconnectListener],
+  clientConnections: ConcurrentHashMap[String, ConnectionInfo] = new ConcurrentHashMap()
 ) extends Runnable with Logging {
   private val metricsPackage = "kafka.network"
   private val metricsClassName = "Processor"
@@ -807,6 +813,28 @@ private[kafka] class Processor(
   val thread: KafkaThread = KafkaThread.nonDaemon(threadName, this)
 
   private val newConnections = new ArrayBlockingQueue[SocketChannel](connectionQueueSize)
+  // Only the processor thread touches registration times and KafkaChannel state.
+  private val registeredAt = mutable.Map.empty[String, Long]
+
+  private def publishConnection(channel: KafkaChannel): Unit = {
+    registeredAt.get(channel.id).foreach { since =>
+      val principal = channel.principal
+      val software = channel.channelMetadataRegistry.clientInformation
+      // Replace the entire entry so readers never observe a partially updated connection.
+      clientConnections.put(channel.id, new ConnectionInfo()
+        .setConnectionId(channel.id)
+        .setPrincipal(principal.toString)
+        .setPrincipalType(principal.getPrincipalType)
+        .setClientAddress(channel.socketAddress.getHostAddress)
+        .setClientPort(channel.socketPort)
+        .setListenerName(listenerName.value)
+        .setSecurityProtocol(securityProtocol.name)
+        .setSoftwareName(if (software == ClientInformation.EMPTY) "" else software.softwareName)
+        .setSoftwareVersion(if (software == ClientInformation.EMPTY) "" else software.softwareVersion)
+        .setConnectedSince(since))
+    }
+  }
+
   private val inflightResponses = mutable.Map[String, Response]()
   private val responseQueue = new LinkedBlockingDeque[Response]()
 
@@ -864,7 +892,14 @@ private[kafka] class Processor(
       true,
       channelBuilder,
       memoryPool,
-      logContext)
+      logContext) {
+      override protected def onChannelReady(channel: KafkaChannel): Unit = publishConnection(channel)
+
+      override protected def onChannelClosed(channel: KafkaChannel): Unit = {
+        registeredAt.remove(channel.id)
+        clientConnections.remove(channel.id)
+      }
+    }
   }
 
   // Connection ids have the format `localAddr:localPort-remoteAddr:remotePort-index`. The index is a
@@ -1019,6 +1054,7 @@ private[kafka] class Processor(
                     channel.channelMetadataRegistry.registerClientInformation(new ClientInformation(
                       apiVersionsRequest.data.clientSoftwareName,
                       apiVersionsRequest.data.clientSoftwareVersion))
+                    publishConnection(channel)
                   }
                 }
                 requestChannel.sendRequest(req)
@@ -1151,7 +1187,11 @@ private[kafka] class Processor(
       val channel = newConnections.poll()
       try {
         debug(s"Processor $id listening to new connection from ${channel.socket.getRemoteSocketAddress}")
-        selector.register(connectionId(channel.socket), channel)
+        val connection = connectionId(channel.socket)
+        selector.register(connection, channel)
+        registeredAt.put(connection, time.milliseconds())
+        val registered = selector.channel(connection)
+        if (registered.ready()) publishConnection(registered)
         connectionsProcessed += 1
       } catch {
         // We explicitly catch all exceptions and close the socket to avoid a socket leak.

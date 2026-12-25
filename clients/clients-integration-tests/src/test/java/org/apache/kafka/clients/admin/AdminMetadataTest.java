@@ -72,6 +72,33 @@ public class AdminMetadataTest {
     }
 
     @ClusterTest
+    public void testListClientConnections() throws Exception {
+        try (Admin admin = clusterInstance.admin()) {
+            var brokers = admin.listClientConnections(new ListClientConnectionsOptions()).allByBrokerId().get();
+            assertEquals(clusterInstance.brokerIds(), brokers.keySet());
+            int id = brokers.keySet().iterator().next();
+            ClientConnectionInfo info = brokers.get(id).stream()
+                .filter(connection -> connection.softwareName().equals("apache-kafka-java"))
+                .findFirst().orElseThrow();
+            assertEquals(id, info.brokerId());
+            assertTrue(info.connectedSince() > 0);
+            assertTrue(info.clientPort() > 0);
+            assertFalse(info.softwareVersion().isEmpty());
+            var options = new ListClientConnectionsOptions().brokerIds(Set.of(id))
+                .principalFilter(info.principal().toString())
+                .listenerFilter(info.listenerName())
+                .clientAddressFilter(info.clientAddress().getHostAddress());
+            var matching = admin.listClientConnections(options).allByBrokerId().get();
+            assertEquals(Set.of(id), matching.keySet());
+            assertTrue(matching.get(id).stream().anyMatch(entry -> entry.connectionId().equals(info.connectionId())
+                && entry.connectedSince() == info.connectedSince()));
+            assertTrue(admin.listClientConnections(options.principalFilter("User:missing")).all().get().isEmpty());
+            assertTrue(admin.listClientConnections(options.principalFilter(null).listenerFilter("MISSING")).all().get().isEmpty());
+            assertTrue(admin.listClientConnections(options.listenerFilter(null).clientAddressFilter("192.0.2.1")).all().get().isEmpty());
+        }
+    }
+
+    @ClusterTest
     public void testListNodes() throws Exception {
         try (Admin admin = clusterInstance.admin()) {
             List<String> brokerStrs = Arrays.stream(clusterInstance.bootstrapServers().split(","))

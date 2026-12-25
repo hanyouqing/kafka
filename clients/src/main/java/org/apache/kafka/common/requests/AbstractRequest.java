@@ -297,6 +297,8 @@ public abstract class AbstractRequest implements AbstractRequestResponse {
                 return UnregisterBrokerRequest.parse(readable, apiVersion);
             case DESCRIBE_TRANSACTIONS:
                 return DescribeTransactionsRequest.parse(readable, apiVersion);
+            case LIST_CLIENT_CONNECTIONS:
+                return ListClientConnectionsRequest.parse(readable, apiVersion);
             case LIST_TRANSACTIONS:
                 return ListTransactionsRequest.parse(readable, apiVersion);
             case ALLOCATE_PRODUCER_IDS:
