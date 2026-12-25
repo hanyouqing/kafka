@@ -176,6 +176,8 @@ import org.apache.kafka.common.message.JoinGroupResponseData;
 import org.apache.kafka.common.message.JoinGroupResponseData.JoinGroupResponseMember;
 import org.apache.kafka.common.message.LeaveGroupRequestData.MemberIdentity;
 import org.apache.kafka.common.message.LeaveGroupResponseData;
+import org.apache.kafka.common.message.ListClientConnectionsRequestData;
+import org.apache.kafka.common.message.ListClientConnectionsResponseData;
 import org.apache.kafka.common.message.ListConfigResourcesRequestData;
 import org.apache.kafka.common.message.ListConfigResourcesResponseData;
 import org.apache.kafka.common.message.ListGroupsRequestData;
@@ -1180,6 +1182,8 @@ public class RequestResponseTest {
             case BROKER_HEARTBEAT: return createBrokerHeartbeatRequest(version);
             case UNREGISTER_BROKER: return createUnregisterBrokerRequest(version);
             case DESCRIBE_TRANSACTIONS: return createDescribeTransactionsRequest(version);
+            case LIST_CLIENT_CONNECTIONS: return new ListClientConnectionsRequest.Builder(
+                new ListClientConnectionsRequestData().setPrincipalFilter("User:alice")).build(version);
             case LIST_TRANSACTIONS: return createListTransactionsRequest(version);
             case ALLOCATE_PRODUCER_IDS: return createAllocateProducerIdsRequest(version);
             case CONSUMER_GROUP_HEARTBEAT: return createConsumerGroupHeartbeatRequest(version);
@@ -1277,6 +1281,9 @@ public class RequestResponseTest {
             case BROKER_HEARTBEAT: return createBrokerHeartbeatResponse();
             case UNREGISTER_BROKER: return createUnregisterBrokerResponse();
             case DESCRIBE_TRANSACTIONS: return createDescribeTransactionsResponse();
+            case LIST_CLIENT_CONNECTIONS: return new ListClientConnectionsResponse(new ListClientConnectionsResponseData()
+                .setNodeId(1).setConnections(List.of(new ListClientConnectionsResponseData.ConnectionInfo()
+                    .setConnectionId("connection").setPrincipal("User:alice").setConnectedSince(123L))));
             case LIST_TRANSACTIONS: return createListTransactionsResponse();
             case ALLOCATE_PRODUCER_IDS: return createAllocateProducerIdsResponse();
             case CONSUMER_GROUP_HEARTBEAT: return createConsumerGroupHeartbeatResponse();

@@ -115,7 +115,8 @@ class KafkaApis(val requestChannel: RequestChannel,
                 val tokenManager: DelegationTokenManager,
                 val apiVersionManager: ApiVersionManager,
                 val clientMetricsManager: ClientMetricsManager,
-                val groupConfigManager: GroupConfigManager
+                val groupConfigManager: GroupConfigManager,
+                activeConnections: () => Iterator[ListClientConnectionsResponseData.ConnectionInfo] = () => Iterator.empty
 ) extends ApiRequestHandler with Logging {
 
   type ProduceResponseStats = Map[TopicIdPartition, RecordValidationStats]
@@ -230,6 +231,7 @@ class KafkaApis(val requestChannel: RequestChannel,
         case ApiKeys.UNREGISTER_BROKER => forwardToController(request)
         case ApiKeys.UNREGISTER_CONTROLLER => forwardToController(request)
         case ApiKeys.DESCRIBE_TRANSACTIONS => handleDescribeTransactionsRequest(request)
+        case ApiKeys.LIST_CLIENT_CONNECTIONS => handleListClientConnectionsRequest(request)
         case ApiKeys.LIST_TRANSACTIONS => handleListTransactionsRequest(request)
         case ApiKeys.DESCRIBE_QUORUM => forwardToController(request)
         case ApiKeys.CONSUMER_GROUP_HEARTBEAT => handleConsumerGroupHeartbeat(request).exceptionally(handleError)
@@ -2650,6 +2652,21 @@ class KafkaApis(val requestChannel: RequestChannel,
 
     requestHelper.sendResponseMaybeThrottle(request, requestThrottleMs =>
       new DescribeTransactionsResponse(response.setThrottleTimeMs(requestThrottleMs)))
+  }
+
+  def handleListClientConnectionsRequest(request: Request): Unit = {
+    authHelper.authorizeClusterOperation(request, DESCRIBE)
+    val filters = request.body(classOf[ListClientConnectionsRequest]).data
+    val response = new ListClientConnectionsResponseData().setNodeId(brokerId)
+    activeConnections().foreach { connection =>
+      if ((filters.principalFilter == null || filters.principalFilter == connection.principal) &&
+          (filters.clientAddressFilter == null || filters.clientAddressFilter == connection.clientAddress) &&
+          (filters.listenerFilter == null || filters.listenerFilter == connection.listenerName)) {
+        response.connections.add(connection)
+      }
+    }
+    requestHelper.sendResponseMaybeThrottle(request, throttleTimeMs =>
+      new ListClientConnectionsResponse(response.setThrottleTimeMs(throttleTimeMs)))
   }
 
   def handleListTransactionsRequest(request: Request): Unit = {

@@ -108,6 +108,8 @@ import org.apache.kafka.clients.admin.ExpireDelegationTokenResult;
 import org.apache.kafka.clients.admin.FeatureUpdate;
 import org.apache.kafka.clients.admin.FenceProducersOptions;
 import org.apache.kafka.clients.admin.FenceProducersResult;
+import org.apache.kafka.clients.admin.ListClientConnectionsOptions;
+import org.apache.kafka.clients.admin.ListClientConnectionsResult;
 import org.apache.kafka.clients.admin.ListClientMetricsResourcesOptions;
 import org.apache.kafka.clients.admin.ListClientMetricsResourcesResult;
 import org.apache.kafka.clients.admin.ListConfigResourcesOptions;
@@ -433,6 +435,11 @@ public class TestingMetricsInterceptingAdminClient extends AdminClient {
     @Override
     public TerminateTransactionResult forceTerminateTransaction(final String transactionalId, final TerminateTransactionOptions options) {
         return adminDelegate.forceTerminateTransaction(transactionalId, options);
+    }
+
+    @Override
+    public ListClientConnectionsResult listClientConnections(final ListClientConnectionsOptions options) {
+        return adminDelegate.listClientConnections(options);
     }
 
     @Override

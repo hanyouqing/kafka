@@ -1828,6 +1828,13 @@ public interface Admin extends AutoCloseable {
     ListTransactionsResult listTransactions(ListTransactionsOptions options);
 
     /**
+     * List authenticated connections on the selected brokers. Requires DESCRIBE on the cluster.
+     * @param options target brokers and optional filters
+     * @return the per-broker connection listings
+     */
+    ListClientConnectionsResult listClientConnections(ListClientConnectionsOptions options);
+
+    /**
      * Fence out all active producers that use any of the provided transactional IDs, with the default options.
      * <p>
      * This is a convenience method for {@link #fenceProducers(Collection, FenceProducersOptions)}

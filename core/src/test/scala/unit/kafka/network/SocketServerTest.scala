@@ -984,6 +984,9 @@ class SocketServerTest {
       val sslSocket = socketFactory.createSocket("localhost",
         overrideServer.boundPort(ListenerName.forSecurityProtocol(SecurityProtocol.SSL))).asInstanceOf[SSLSocket]
       sslSocket.setNeedClientAuth(false)
+      TestUtils.waitUntilTrue(() => overrideServer.connectionCount(sslSocket.getLocalAddress) == 1,
+        "SSL connection was not accepted")
+      assertTrue(overrideServer.activeConnections.isEmpty)
 
       val correlationId = -1
       val clientId = ""
@@ -1001,7 +1004,13 @@ class SocketServerTest {
       sendRequest(sslSocket, serializedBytes)
       processRequest(overrideServer.dataPlaneRequestChannel)
       assertEquals(serializedBytes.toSeq, receiveResponse(sslSocket).toSeq)
+      val connections = overrideServer.activeConnections.toList
+      assertEquals(1, connections.size)
+      assertEquals(sslSocket.getLocalPort, connections.head.clientPort)
+      assertEquals("SSL", connections.head.securityProtocol)
+      assertEquals("", connections.head.softwareName)
       sslSocket.close()
+      TestUtils.waitUntilTrue(() => overrideServer.activeConnections.isEmpty, "Closed SSL connection still listed")
     } finally {
       shutdownServerAndMetrics(overrideServer)
     }

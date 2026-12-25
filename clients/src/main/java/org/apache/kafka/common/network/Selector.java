@@ -558,6 +558,7 @@ public class Selector implements Selectable, AutoCloseable {
                 if (channel.isConnected() && !channel.ready()) {
                     channel.prepare();
                     if (channel.ready()) {
+                        onChannelReady(channel);
                         long readyTimeMs = time.milliseconds();
                         boolean isReauthentication = channel.successfulAuthentications() > 1;
                         if (isReauthentication) {
@@ -975,9 +976,18 @@ public class Selector implements Selectable, AutoCloseable {
             idleExpiryManager.remove(channel.id());
     }
 
+    /** Called on the selector thread after authentication or reauthentication. */
+    protected void onChannelReady(KafkaChannel channel) {
+    }
+
+    /** Called on the selector thread when a channel is finally closed. */
+    protected void onChannelClosed(KafkaChannel channel) {
+    }
+
     private void doClose(KafkaChannel channel, boolean notifyDisconnect) {
         SelectionKey key = channel.selectionKey();
         try {
+            onChannelClosed(channel);
             immediatelyConnectedKeys.remove(key);
             keysWithBufferedRead.remove(key);
             channel.close();

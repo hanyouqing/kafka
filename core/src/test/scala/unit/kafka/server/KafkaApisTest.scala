@@ -11385,6 +11385,18 @@ class KafkaApisTest extends Logging {
   }
 
   @Test
+  def testListClientConnectionsRequiresClusterDescribe(): Unit = {
+    val request = buildRequest(new ListClientConnectionsRequest.Builder(new ListClientConnectionsRequestData()).build())
+    val authorizer = mock(classOf[Authorizer])
+    val cluster = new ResourcePattern(ResourceType.CLUSTER, Resource.CLUSTER_NAME, PatternType.LITERAL)
+    val actions = util.List.of(new Action(AclOperation.DESCRIBE, cluster, 1, true, true))
+    when(authorizer.authorize(request.context, actions)).thenReturn(util.List.of(AuthorizationResult.DENIED))
+    kafkaApis = createKafkaApis(authorizer = Some(authorizer))
+
+    assertThrows(classOf[ClusterAuthorizationException], () => kafkaApis.handleListClientConnectionsRequest(request))
+  }
+
+  @Test
   def testListTransactionsErrorResponse(): Unit = {
     val data = new ListTransactionsRequestData()
     val listTransactionsRequest = new ListTransactionsRequest.Builder(data).build()

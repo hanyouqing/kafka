@@ -1401,6 +1401,11 @@ public class MockAdminClient extends AdminClient {
     }
 
     @Override
+    public ListClientConnectionsResult listClientConnections(ListClientConnectionsOptions options) {
+        throw new UnsupportedOperationException();
+    }
+
+    @Override
     public ListTransactionsResult listTransactions(ListTransactionsOptions options) {
         throw new UnsupportedOperationException("Not implemented yet");
     }

@@ -163,6 +163,7 @@ import org.apache.kafka.common.message.DescribeUserScramCredentialsRequestData.U
 import org.apache.kafka.common.message.DescribeUserScramCredentialsResponseData;
 import org.apache.kafka.common.message.ExpireDelegationTokenRequestData;
 import org.apache.kafka.common.message.LeaveGroupRequestData.MemberIdentity;
+import org.apache.kafka.common.message.ListClientConnectionsRequestData;
 import org.apache.kafka.common.message.ListConfigResourcesRequestData;
 import org.apache.kafka.common.message.ListGroupsRequestData;
 import org.apache.kafka.common.message.ListGroupsResponseData;
@@ -238,6 +239,8 @@ import org.apache.kafka.common.requests.ExpireDelegationTokenResponse;
 import org.apache.kafka.common.requests.IncrementalAlterConfigsRequest;
 import org.apache.kafka.common.requests.IncrementalAlterConfigsResponse;
 import org.apache.kafka.common.requests.JoinGroupRequest;
+import org.apache.kafka.common.requests.ListClientConnectionsRequest;
+import org.apache.kafka.common.requests.ListClientConnectionsResponse;
 import org.apache.kafka.common.requests.ListConfigResourcesRequest;
 import org.apache.kafka.common.requests.ListConfigResourcesResponse;
 import org.apache.kafka.common.requests.ListGroupsRequest;
@@ -5060,6 +5063,49 @@ public class KafkaAdminClient extends AdminClient {
         // Convert the result to a TerminateTransactionResult
         KafkaFuture<Void> future = fenceResult.fencedProducers().get(transactionalId);
         return new TerminateTransactionResult(future);
+    }
+
+    @Override
+    public ListClientConnectionsResult listClientConnections(ListClientConnectionsOptions options) {
+        long deadline = calcDeadlineMs(time.milliseconds(), options.timeoutMs());
+        ListClientConnectionsRequestData filters = new ListClientConnectionsRequestData()
+            .setPrincipalFilter(options.principalFilter())
+            .setClientAddressFilter(options.clientAddressFilter())
+            .setListenerFilter(options.listenerFilter());
+        KafkaFuture<Collection<Integer>> targets = options.brokerIds().isEmpty()
+            ? describeCluster(new DescribeClusterOptions().timeoutMs(options.timeoutMs())).nodes()
+                .thenApply(nodes -> nodes.stream().map(Node::id).collect(Collectors.toSet()))
+            : KafkaFuture.completedFuture(options.brokerIds());
+        return new ListClientConnectionsResult(targets.thenApply(ids -> {
+            Map<Integer, KafkaFuture<Collection<ClientConnectionInfo>>> results = new HashMap<>();
+            for (int id : ids) {
+                KafkaFutureImpl<Collection<ClientConnectionInfo>> result = new KafkaFutureImpl<>();
+                results.put(id, result);
+                runnable.call(new Call("listClientConnections", deadline, new ConstantNodeIdProvider(id)) {
+                    @Override
+                    ListClientConnectionsRequest.Builder createRequest(int timeoutMs) {
+                        return new ListClientConnectionsRequest.Builder(filters);
+                    }
+
+                    @Override
+                    void handleResponse(AbstractResponse response) {
+                        var data = ((ListClientConnectionsResponse) response).data();
+                        Errors error = Errors.forCode(data.errorCode());
+                        if (error != Errors.NONE)
+                            throw error.exception();
+                        result.complete(data.connections().stream()
+                            .map(connection -> new ClientConnectionInfo(id, connection))
+                            .collect(Collectors.toList()));
+                    }
+
+                    @Override
+                    void handleFailure(Throwable failure) {
+                        result.completeExceptionally(failure);
+                    }
+                }, time.milliseconds());
+            }
+            return Map.copyOf(results);
+        }));
     }
 
     @Override
